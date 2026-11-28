@@ -1,0 +1,94 @@
+---
+title: "Assignment 5 - Matilde Carboncini"
+author: Matilde Carboncini
+output: html_document
+date: "2026-11-28"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+### 1. Data Preparation & Preprocessing
+```{r}
+library(cluster)
+cereals <- read.csv("Cereals.csv")
+```
+
+```{r}
+cereals_clean <- na.omit(cereals)
+rownames(cereals_clean) <- cereals_clean$name
+cereals_num <- cereals_clean[, 4:16]
+cereals_norm <- scale(cereals_num)
+head(cereals_norm)
+```
+All cereals with missing values were removed using na.omit(), reducing the dataset from 77 records to 74 complete records. The 13 numeric variables were then standardized using scale() so that variables measured on larger scales (such as sodium and potassium) do not disproportionately influence the Euclidean distance calculations.
+
+### 2. Hierarchical Clustering & Linkage Comparison
+```{r}
+hc_single   <- agnes(cereals_norm, method = "single")
+hc_complete <- agnes(cereals_norm, method = "complete")
+hc_average  <- agnes(cereals_norm, method = "average")
+hc_ward     <- agnes(cereals_norm, method = "ward")
+
+ac_results <- c(
+  Single   = hc_single$ac,
+  Complete = hc_complete$ac,
+  Average  = hc_average$ac,
+  Ward     = hc_ward$ac
+)
+print(ac_results)
+```
+Based on the agglomerative coefficients (ac), where values closer to 1 indicate stronger clustering structure, Ward's method achieves the highest agglomerative coefficient (0.9046), compared to Complete (0.8354), Average (0.7766), and Single (0.6068). Therefore, Ward is the best linkage method.
+
+### 3. Dendrogram & Cluster Profiling (k = 4)
+```{r}
+pltree(hc_ward, cex = 0.6, hang = -1, main = "Dendrogram of AGNES (Ward)")
+rect.hclust(as.hclust(hc_ward), k = 4, border = 1:4)
+
+clusters_all <- cutree(as.hclust(hc_ward), k = 4)
+table(clusters_all)
+aggregate(cereals_num, by = list(Cluster = clusters_all), mean)
+```
+Cutting the Ward dendrogram at a height of roughly 12 (across the largest vertical distance gap before the top-level merges) yields 4 clusters ($k = 4$).   
+
+* Cluster 1 (3 cereals): High-fiber bran cereals (100%_Bran, All-Bran, All-Bran_with_Extra_Fiber) characterized by the lowest average calories (63.33), highest protein (4.00), highest fiber (11.00), highest potassium (310.00), and low sugar (3.67).
+ 
+* Cluster 2 (20 cereals): Higher-calorie cereals (124.00) with the highest average fat (1.95), relatively high sugar (9.35), and moderate fiber (3.10) and potassium (151.50).
+ 
+* Cluster 3 (21 cereals): Sweetened cereals characterized by the highest average sugar (11.29), lowest protein (1.52), lowest fiber (0.57), and lowest potassium (45.95).
+ 
+* Cluster 4 (30 cereals): Lighter grain cereals (such as wheat, corn, and rice flakes and puffs) with lower average calories (97.33), the lowest fat (0.40), the lowest sugar (3.03), high carbohydrates (17.53), and moderate protein (2.63) and fiber (1.80).
+
+### 4. Cluster Stability (Partition A vs. Partition B)
+```{r}
+set.seed(123)
+train_idx <- sample(1:nrow(cereals_norm), size = round(0.7 * nrow(cereals_norm)))
+part_A <- cereals_norm[train_idx, ]
+part_B <- cereals_norm[-train_idx, ]
+
+hc_ward_A <- agnes(part_A, method = "ward")
+clusters_A <- cutree(as.hclust(hc_ward_A), k = 4)
+
+centroids_A <- aggregate(part_A, by = list(Cluster = clusters_A), mean)
+centroids_mat <- as.matrix(centroids_A[, -1])
+
+assign_B <- apply(part_B, 1, function(row) {
+  dists <- apply(centroids_mat, 1, function(cent) sqrt(sum((row - cent)^2)))
+  which.min(dists)
+})
+
+actual_B <- clusters_all[-train_idx]
+table(Assigned_from_A = assign_B, All_Data_Clusters = actual_B)
+```
+Comparing the cluster assignments for Partition B (22 records) predicted from Partition A's centroids against the cluster assignments obtained from the full dataset, 18 out of 22 cereals (81.8%) were assigned to the exact same cluster. Clusters 2, 3, and 4 remained highly consistent, with only 4 borderline records shifting across clusters when clustered on a subset—demonstrating good overall cluster stability while reflecting hierarchical clustering's sensitivity to subsetting since early merges cannot be undone.
+
+### 5. Healthy Cereal Recommendation & Normalization
+```{r}
+aggregate(cereals_num[, 9:13], by = list(Cluster = clusters_all), mean)
+rownames(cereals_clean)[clusters_all == 1]
+rownames(cereals_clean)[clusters_all == 4]
+```
+While Cluster 1 has the highest fiber (11.00) and protein (4.00), it only contains 3 cereals, which is too limited for schools wanting to offer a different cereal every day. Cluster 4 (30 cereals, including Cheerios, Shredded_Wheat, Total_Whole_Grain, Bran_Flakes, Grape-Nuts, Kix, Special_K, and Wheaties) is the best choice because it provides 30 daily options while supporting a healthy diet with the lowest average sugar (3.03), lowest fat (0.40), low calories (97.33), and solid protein (2.63) and fiber (1.80).
+
+Should the Data Be Normalized? Yes, the data should still be normalized before computing Euclidean distance because the nutritional variables are recorded on widely different scales (e.g., sodium and potassium in milligrams up to 300+, versus fiber, protein, fat, and sugars in grams from 0 to 15). Without normalization, variables with large numeric ranges (sodium and potassium) dominate the distance calculation. If the data were not normalized, they could only be used meaningfully by restricting the analysis to variables measured on the same scale/unit (such as gram-based nutrients only) or by applying explicit nutritional weights so that each variable contributes appropriately rather than by arbitrary unit magnitude.
